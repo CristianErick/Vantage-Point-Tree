@@ -1,0 +1,740 @@
+\documentclass[a4paper,10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,xcolor}
+\usepackage[margin=16mm,top=14mm,bottom=18mm,footskip=10mm]{geometry}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{azul}{HTML}{163F5D}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\newcommand{\pagina}[3]{\ifnum\value{page}>1\relax\fi
+{\small\color{azul}\bfseries ESTRUCTURA DE DATOS AVANZADAS\hfill #1}\par
+\vspace{3pt}{\color{azul}\hrule height .8pt}\vspace{6pt}
+{\Large\bfseries #2}\par\vspace{4pt}#3\par\vspace{6pt}}
+\newcommand{\archivo}[1]{{\color{azul}\bfseries\ttfamily #1}\par\vspace{4pt}}
+\newcommand{\codigo}[2]{\noindent\hbox to \linewidth{\makebox[19pt][r]{\color{black!62}\sffamily\fontsize{7.5}{8}\selectfont #1}\hskip 8pt\strut #2\hfil}\par}
+\newcommand{\pie}{\vfill{\color{azul}\hrule}\vspace{5pt}
+{\small Cristian Erick Cauna Anquise\hfill VPT \quad \thepage\,/\,12}\par\newpage}
+\begin{document}
+\pagina{01 / DATOS}{Vantage-Point Trees (VPT)}{Indexación y búsqueda en espacios métricos\par\medskip Universidad Nacional del Altiplano $\cdot$ Escuela Profesional de Ingeniería de Sistemas\par\textbf{Cristian Erick Cauna Anquise} \hfill Diciembre de 2026\par\medskip\textbf{Guía del código}\quad Datos y búsqueda lineal (1--2), árbol (3--5), demostración (6--7), pruebas (8) y anexo experimental (9--12).\par\smallskip Iris contiene 150 registros. La especie identifica cada flor y queda fuera del cálculo de la distancia.}
+\archivo{src/\_\_init\_\_.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{"""Búsqueda\ en\ espacios\ métricos."""}
+}
+\archivo{src/dataset.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{import\ csv}
+\codigo{2}{import\ math}
+\codigo{3}{import\ random}
+\codigo{4}{from\ dataclasses\ import\ dataclass}
+\vskip 3pt
+\vskip 3pt
+\codigo{7}{@dataclass(frozen=True)}
+\codigo{8}{class\ DataPoint:}
+\codigo{9}{\ \ \ \ id:\ int}
+\codigo{10}{\ \ \ \ coords:\ tuple[float,\ ...]}
+\codigo{11}{\ \ \ \ label:\ str\ |\ None\ =\ None}
+\vskip 3pt
+\vskip 3pt
+\codigo{14}{def\ load\_iris\_4d(path):}
+\codigo{15}{\ \ \ \ columnas\ =\ ("sepal\_length",\ "sepal\_width",\ "petal\_length",\ "petal\_width")}
+\codigo{16}{\ \ \ \ with\ open(path,\ encoding="utf8",\ newline="")\ as\ archivo:}
+\codigo{17}{\ \ \ \ \ \ \ \ datos\ =\ [DataPoint(i,\ tuple(float(f[c])\ for\ c\ in\ columnas),\ f["species"])}
+\codigo{18}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ i,\ f\ in\ enumerate(csv.DictReader(archivo))]}
+\codigo{19}{\ \ \ \ if\ (len(datos)\ !=\ 150\ or\ any(sum(p.label\ ==\ e\ for\ p\ in\ datos)\ !=\ 50}
+\codigo{20}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ e\ in\ ("setosa",\ "versicolor",\ "virginica"))}
+\codigo{21}{\ \ \ \ \ \ \ \ \ \ \ \ or\ not\ all(math.isfinite(x)\ for\ p\ in\ datos\ for\ x\ in\ p.coords)):}
+\codigo{22}{\ \ \ \ \ \ \ \ raise\ ValueError("Iris\ incompleto\ o\ inválido")}
+\codigo{23}{\ \ \ \ return\ datos}
+\vskip 3pt
+\vskip 3pt
+\codigo{26}{def\ load\_iris\_2d(path):}
+\codigo{27}{\ \ \ \ return\ [DataPoint(p.id,\ p.coords[2:],\ p.label)\ for\ p\ in\ load\_iris\_4d(path)]}
+\vskip 3pt
+\vskip 3pt
+\codigo{30}{def\ generate\_uniform(n,\ d,\ seed=42):}
+\codigo{31}{\ \ \ \ azar\ =\ random.Random(seed)}
+\codigo{32}{\ \ \ \ return\ [DataPoint(i,\ tuple(azar.random()\ for\ \_\ in\ range(d)))\ for\ i\ in\ range(n)]}
+\vskip 3pt
+\vskip 3pt
+\codigo{35}{def\ generate\_clustered(n,\ d,\ n\_clusters=8,\ std=0.06,\ seed=42):}
+\codigo{36}{\ \ \ \ azar\ =\ random.Random(seed)}
+\codigo{37}{\ \ \ \ centros\ =\ generate\_uniform(n\_clusters,\ d,\ seed)}
+\codigo{38}{\ \ \ \ return\ [DataPoint(i,\ tuple(azar.gauss(x,\ std)\ for\ x\ in\ azar.choice(centros).coords))}
+\codigo{39}{\ \ \ \ \ \ \ \ \ \ \ \ for\ i\ in\ range(n)]}
+}
+\medskip\small Los números indican las líneas originales. Una flecha señala que la línea continúa en el renglón siguiente.\par\pie
+\pagina{02 / REFERENCIA}{Distancia euclidiana y búsqueda exhaustiva}{La búsqueda lineal evalúa todos los puntos y ordena los resultados por distancia e identificador.}
+\archivo{src/metrics.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{import\ math}
+\codigo{2}{import\ random}
+\vskip 3pt
+\vskip 3pt
+\codigo{5}{def\ euclidean\_distance(a,\ b):}
+\codigo{6}{\ \ \ \ return\ math.sqrt(sum((x-y)*(x-y)\ for\ x,\ y\ in\ zip(a,\ b,\ strict=True)))}
+\vskip 3pt
+\vskip 3pt
+\codigo{9}{class\ DistanceCounter:}
+\codigo{10}{\ \ \ \ def\ \_\_init\_\_(self,\ distance\_fn=euclidean\_distance):}
+\codigo{11}{\ \ \ \ \ \ \ \ self.funcion\ =\ distance\_fn}
+\codigo{12}{\ \ \ \ \ \ \ \ self.count\ =\ 0}
+\vskip 3pt
+\codigo{14}{\ \ \ \ def\ \_\_call\_\_(self,\ a,\ b):}
+\codigo{15}{\ \ \ \ \ \ \ \ self.count\ +=\ 1}
+\codigo{16}{\ \ \ \ \ \ \ \ return\ self.funcion(a,\ b)}
+\vskip 3pt
+\vskip 3pt
+\codigo{19}{def\ verify\_metric\_axioms(points,\ distance\_fn,\ tol=1e-9):}
+\codigo{20}{\ \ \ \ muestra\ =\ random.Random(42).sample(list(points),\ min(32,\ len(points)))}
+\codigo{21}{\ \ \ \ puntos\ =\ [tuple(getattr(p,\ "coords",\ p))\ for\ p\ in\ muestra]}
+\codigo{22}{\ \ \ \ matriz\ =\ [[distance\_fn(a,\ b)\ for\ b\ in\ puntos]\ for\ a\ in\ puntos]}
+\codigo{23}{\ \ \ \ for\ i,\ fila\ in\ enumerate(matriz):}
+\codigo{24}{\ \ \ \ \ \ \ \ for\ j,\ valor\ in\ enumerate(fila):}
+\codigo{25}{\ \ \ \ \ \ \ \ \ \ \ \ if\ (not\ math.isfinite(valor)\ or\ valor\ <\ 0}
+\codigo{26}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ or\ (valor\ ==\ 0)\ !=\ (puntos[i]\ ==\ puntos[j])}
+\codigo{27}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ or\ abs(valor\ -\ matriz[j][i])\ >\ tol}
+\codigo{28}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ or\ any(valor\ >\ fila[k]\ +\ otra[j]\ +\ tol}
+\codigo{29}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ k,\ otra\ in\ enumerate(matriz))):}
+\codigo{30}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ False}
+\codigo{31}{\ \ \ \ return\ True}
+\vskip 3pt
+\vskip 3pt
+\codigo{34}{def\ squared\_euclidean\_counterexample():}
+\codigo{35}{\ \ \ \ return\ (2-0)**2,\ (1-0)**2\ +\ (2-1)**2}
+}
+\archivo{src/brute\_force.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{from\ time\ import\ perf\_counter}
+\codigo{2}{from\ .metrics\ import\ DistanceCounter,\ euclidean\_distance}
+\vskip 3pt
+\vskip 3pt
+\codigo{5}{def\ \_buscar(points,\ query,\ distance\_fn,\ k=None,\ radio=None):}
+\codigo{6}{\ \ \ \ inicio\ =\ perf\_counter()}
+\codigo{7}{\ \ \ \ medir\ =\ DistanceCounter(distance\_fn)}
+\codigo{8}{\ \ \ \ q\ =\ getattr(query,\ "coords",\ query)}
+\codigo{9}{\ \ \ \ pares\ =\ []}
+\codigo{10}{\ \ \ \ for\ p\ in\ points:}
+\codigo{11}{\ \ \ \ \ \ \ \ distancia\ =\ medir(q,\ p.coords)}
+\codigo{12}{\ \ \ \ \ \ \ \ if\ radio\ is\ None\ or\ distancia\ <=\ radio:}
+\codigo{13}{\ \ \ \ \ \ \ \ \ \ \ \ pares.append((distancia,\ p))}
+\codigo{14}{\ \ \ \ pares.sort(key=lambda\ par:\ (par[0],\ par[1].id))}
+\codigo{15}{\ \ \ \ if\ k\ is\ not\ None:}
+\codigo{16}{\ \ \ \ \ \ \ \ pares\ =\ pares[:k]}
+\codigo{17}{\ \ \ \ return\ pares,\ dict(distance\_evals=medir.count,\ elapsed\_ms=1000*(perf\_counter()-inicio))}
+\vskip 3pt
+\vskip 3pt
+\codigo{20}{def\ range\_query(points,\ query,\ radius,\ distance\_fn=euclidean\_distance):}
+\codigo{21}{\ \ \ \ if\ not\ radius\ >=\ 0:}
+\codigo{22}{\ \ \ \ \ \ \ \ raise\ ValueError("Radio\ negativo\ o\ inválido")}
+\codigo{23}{\ \ \ \ return\ \_buscar(points,\ query,\ distance\_fn,\ radio=radius)}
+\vskip 3pt
+\vskip 3pt
+\codigo{26}{def\ knn\_query(points,\ query,\ k,\ distance\_fn=euclidean\_distance):}
+\codigo{27}{\ \ \ \ if\ k\ <\ 1:}
+\codigo{28}{\ \ \ \ \ \ \ \ raise\ ValueError("k\ debe\ ser\ positivo")}
+\codigo{29}{\ \ \ \ return\ \_buscar(points,\ query,\ distance\_fn,\ k=k)}
+}
+\pie
+\pagina{03 / VPT 1 DE 3}{Nodo y elección del pivote}{El árbol admite pivotes aleatorios y de máxima varianza. La segunda estrategia compara hasta 16 candidatos sobre una misma muestra de hasta 16 puntos.}
+\archivo{src/vptree.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{from\ \_\_future\_\_\ import\ annotations}
+\codigo{2}{import\ heapq}
+\codigo{3}{import\ random}
+\codigo{4}{from\ dataclasses\ import\ dataclass}
+\codigo{5}{from\ time\ import\ perf\_counter}
+\codigo{6}{from\ .dataset\ import\ DataPoint}
+\codigo{7}{from\ .metrics\ import\ DistanceCounter,\ euclidean\_distance}
+\vskip 3pt
+\vskip 3pt
+\codigo{10}{@dataclass}
+\codigo{11}{class\ VPNode:}
+\codigo{12}{\ \ \ \ size:\ int}
+\codigo{13}{\ \ \ \ depth:\ int}
+\codigo{14}{\ \ \ \ vp:\ DataPoint\ |\ None\ =\ None}
+\codigo{15}{\ \ \ \ mu:\ float\ =\ 0}
+\codigo{16}{\ \ \ \ points:\ tuple[DataPoint,\ ...]\ =\ ()}
+\codigo{17}{\ \ \ \ left:\ VPNode\ |\ None\ =\ None}
+\codigo{18}{\ \ \ \ right:\ VPNode\ |\ None\ =\ None}
+\vskip 3pt
+\vskip 3pt
+\codigo{21}{class\ VPTree:}
+\codigo{22}{\ \ \ \ def\ \_\_init\_\_(self,\ points,\ distance\_fn=euclidean\_distance,\ leaf\_size=1,}
+\codigo{23}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pivot\_strategy="max\_variance",\ sample\_size=16,\ seed=42):}
+\codigo{24}{\ \ \ \ \ \ \ \ inicio\ =\ perf\_counter()}
+\codigo{25}{\ \ \ \ \ \ \ \ datos\ =\ list(points)}
+\codigo{26}{\ \ \ \ \ \ \ \ if\ leaf\_size\ <\ 1\ or\ sample\_size\ <\ 1\ or\ pivot\_strategy\ not\ in\ ("random",\ "max\_variance"):}
+\codigo{27}{\ \ \ \ \ \ \ \ \ \ \ \ raise\ ValueError("Parámetros\ de\ construcción\ inválidos")}
+\codigo{28}{\ \ \ \ \ \ \ \ if\ len(\{p.id\ for\ p\ in\ datos\})\ !=\ len(datos):}
+\codigo{29}{\ \ \ \ \ \ \ \ \ \ \ \ raise\ ValueError("Cada\ registro\ debe\ tener\ un\ ID\ distinto")}
+\codigo{30}{\ \ \ \ \ \ \ \ self.distance\_fn\ =\ distance\_fn}
+\codigo{31}{\ \ \ \ \ \ \ \ self.leaf\_size\ =\ leaf\_size}
+\codigo{32}{\ \ \ \ \ \ \ \ self.node\_count\ =\ self.leaf\_count\ =\ self.height\ =\ 0}
+\codigo{33}{\ \ \ \ \ \ \ \ azar\ =\ random.Random(seed)}
+\codigo{34}{\ \ \ \ \ \ \ \ medir\ =\ DistanceCounter(distance\_fn)}
+\vskip 3pt
+\codigo{36}{\ \ \ \ \ \ \ \ def\ elegir(grupo):}
+\codigo{37}{\ \ \ \ \ \ \ \ \ \ \ \ if\ pivot\_strategy\ ==\ "random":}
+\codigo{38}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ azar.choice(grupo)}
+\codigo{39}{\ \ \ \ \ \ \ \ \ \ \ \ m\ =\ min(sample\_size,\ len(grupo))}
+\codigo{40}{\ \ \ \ \ \ \ \ \ \ \ \ candidatos\ =\ azar.sample(grupo,\ m)}
+\codigo{41}{\ \ \ \ \ \ \ \ \ \ \ \ prueba\ =\ azar.sample(grupo,\ m)}
+\vskip 3pt
+\codigo{43}{\ \ \ \ \ \ \ \ \ \ \ \ def\ varianza(p):}
+\codigo{44}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ valores\ =\ [medir(p.coords,\ x.coords)\ for\ x\ in\ prueba]}
+\codigo{45}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ media\ =\ sum(valores)/m}
+\codigo{46}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ sum((v-media)**2\ for\ v\ in\ valores)/m}
+\vskip 3pt
+\codigo{48}{\ \ \ \ \ \ \ \ \ \ \ \ return\ max(candidatos,\ key=varianza)}
+\vskip 3pt
+}
+\pie
+\pagina{03 / VPT 2 DE 3}{Construcción y verificación del árbol}{El índice medio divide los puntos ordenados. Los empates con la mediana pueden quedar a ambos lados. La auditoría comprueba las dos desigualdades y el tamaño de cada subárbol.}
+\archivo{src/vptree.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{50}{\ \ \ \ \ \ \ \ def\ construir(grupo,\ nivel):}
+\codigo{51}{\ \ \ \ \ \ \ \ \ \ \ \ if\ not\ grupo:}
+\codigo{52}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ None}
+\codigo{53}{\ \ \ \ \ \ \ \ \ \ \ \ nodo\ =\ VPNode(len(grupo),\ nivel)}
+\codigo{54}{\ \ \ \ \ \ \ \ \ \ \ \ self.node\_count\ +=\ 1}
+\codigo{55}{\ \ \ \ \ \ \ \ \ \ \ \ self.height\ =\ max(self.height,\ nivel)}
+\codigo{56}{\ \ \ \ \ \ \ \ \ \ \ \ if\ len(grupo)\ <=\ leaf\_size:}
+\codigo{57}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.leaf\_count\ +=\ 1}
+\codigo{58}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ nodo.points\ =\ tuple(grupo)}
+\codigo{59}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ nodo}
+\codigo{60}{\ \ \ \ \ \ \ \ \ \ \ \ p\ =\ nodo.vp\ =\ elegir(grupo)}
+\codigo{61}{\ \ \ \ \ \ \ \ \ \ \ \ orden\ =\ sorted((medir(p.coords,\ x.coords),\ x.id,\ x)}
+\codigo{62}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ x\ in\ grupo\ if\ x\ is\ not\ p)}
+\codigo{63}{\ \ \ \ \ \ \ \ \ \ \ \ mitad\ =\ len(orden)//2}
+\codigo{64}{\ \ \ \ \ \ \ \ \ \ \ \ nodo.mu\ =\ orden[mitad][0]}
+\codigo{65}{\ \ \ \ \ \ \ \ \ \ \ \ nodo.left\ =\ construir([x\ for\ \_,\ \_,\ x\ in\ orden[:mitad]],\ nivel+1)}
+\codigo{66}{\ \ \ \ \ \ \ \ \ \ \ \ nodo.right\ =\ construir([x\ for\ \_,\ \_,\ x\ in\ orden[mitad:]],\ nivel+1)}
+\codigo{67}{\ \ \ \ \ \ \ \ \ \ \ \ return\ nodo}
+\vskip 3pt
+\codigo{69}{\ \ \ \ \ \ \ \ self.root\ =\ construir(datos,\ 0)}
+\codigo{70}{\ \ \ \ \ \ \ \ self.build\_distance\_evals\ =\ medir.count}
+\codigo{71}{\ \ \ \ \ \ \ \ self.build\_time\_ms\ =\ 1000*(perf\_counter()-inicio)}
+\vskip 3pt
+\codigo{73}{\ \ \ \ def\ validate\_invariants(self):}
+\codigo{74}{\ \ \ \ \ \ \ \ def\ revisar(nodo,\ nivel):}
+\codigo{75}{\ \ \ \ \ \ \ \ \ \ \ \ if\ not\ nodo:}
+\codigo{76}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ []}
+\codigo{77}{\ \ \ \ \ \ \ \ \ \ \ \ assert\ nodo.depth\ ==\ nivel}
+\codigo{78}{\ \ \ \ \ \ \ \ \ \ \ \ if\ nodo.vp\ is\ None:}
+\codigo{79}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ assert\ not\ nodo.left\ and\ not\ nodo.right}
+\codigo{80}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ assert\ 0\ <\ len(nodo.points)\ ==\ nodo.size\ <=\ self.leaf\_size}
+\codigo{81}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ list(nodo.points)}
+\codigo{82}{\ \ \ \ \ \ \ \ \ \ \ \ dentro\ =\ revisar(nodo.left,\ nivel+1)}
+\codigo{83}{\ \ \ \ \ \ \ \ \ \ \ \ fuera\ =\ revisar(nodo.right,\ nivel+1)}
+\codigo{84}{\ \ \ \ \ \ \ \ \ \ \ \ assert\ len(dentro)\ +\ len(fuera)\ +\ 1\ ==\ nodo.size}
+\codigo{85}{\ \ \ \ \ \ \ \ \ \ \ \ assert\ all(self.distance\_fn(nodo.vp.coords,\ p.coords)\ <=\ nodo.mu\ for\ p\ in\ dentro)}
+\codigo{86}{\ \ \ \ \ \ \ \ \ \ \ \ assert\ all(self.distance\_fn(nodo.vp.coords,\ p.coords)\ >=\ nodo.mu\ for\ p\ in\ fuera)}
+\codigo{87}{\ \ \ \ \ \ \ \ \ \ \ \ return\ [nodo.vp]\ +\ dentro\ +\ fuera}
+\vskip 3pt
+\codigo{89}{\ \ \ \ \ \ \ \ return\ len(revisar(self.root,\ 0))}
+\vskip 3pt
+\codigo{91}{\ \ \ \ def\ range\_query(self,\ query,\ radius,\ trace=False):}
+\codigo{92}{\ \ \ \ \ \ \ \ if\ not\ radius\ >=\ 0:}
+\codigo{93}{\ \ \ \ \ \ \ \ \ \ \ \ raise\ ValueError("Radio\ negativo\ o\ inválido")}
+\codigo{94}{\ \ \ \ \ \ \ \ return\ self.\_buscar(query,\ None,\ radius,\ trace)}
+\vskip 3pt
+\codigo{96}{\ \ \ \ def\ knn\_query(self,\ query,\ k,\ trace=False):}
+\codigo{97}{\ \ \ \ \ \ \ \ if\ k\ <\ 1:}
+\codigo{98}{\ \ \ \ \ \ \ \ \ \ \ \ raise\ ValueError("k\ debe\ ser\ positivo")}
+\codigo{99}{\ \ \ \ \ \ \ \ return\ self.\_buscar(query,\ k,\ float("inf"),\ trace)}
+\vskip 3pt
+}
+\pie
+\pagina{03 / VPT 3 DE 3}{Consultas, montículo y poda triangular}{El rango mantiene un radio fijo. En $k$-NN, el radio se actualiza antes de explorar la segunda rama.}
+\archivo{src/vptree.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{101}{\ \ \ \ def\ \_buscar(self,\ query,\ k,\ radio,\ trazar):}
+\codigo{102}{\ \ \ \ \ \ \ \ inicio\ =\ perf\_counter()}
+\codigo{103}{\ \ \ \ \ \ \ \ medir\ =\ DistanceCounter(self.distance\_fn)}
+\codigo{104}{\ \ \ \ \ \ \ \ q\ =\ getattr(query,\ "coords",\ query)}
+\codigo{105}{\ \ \ \ \ \ \ \ visitados\ =\ podadas\ =\ 0}
+\codigo{106}{\ \ \ \ \ \ \ \ pasos,\ ids,\ pares,\ heap\ =\ [],\ [],\ [],\ []}
+\vskip 3pt
+\codigo{108}{\ \ \ \ \ \ \ \ def\ evaluar(p):}
+\codigo{109}{\ \ \ \ \ \ \ \ \ \ \ \ nonlocal\ radio}
+\codigo{110}{\ \ \ \ \ \ \ \ \ \ \ \ distancia\ =\ medir(q,\ p.coords)}
+\codigo{111}{\ \ \ \ \ \ \ \ \ \ \ \ if\ trazar:}
+\codigo{112}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ids.append(p.id)}
+\codigo{113}{\ \ \ \ \ \ \ \ \ \ \ \ if\ distancia\ <=\ radio:}
+\codigo{114}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ k\ is\ None:}
+\codigo{115}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pares.append((distancia,\ p))}
+\codigo{116}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{117}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ item\ =\ (-distancia,\ -p.id,\ p)}
+\codigo{118}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ len(heap)\ <\ k:}
+\codigo{119}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ heapq.heappush(heap,\ item)}
+\codigo{120}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{121}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ heapq.heappushpop(heap,\ item)}
+\codigo{122}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ len(heap)\ ==\ k:}
+\codigo{123}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ radio\ =\ -heap[0][0]}
+\codigo{124}{\ \ \ \ \ \ \ \ \ \ \ \ return\ distancia}
+\vskip 3pt
+\codigo{126}{\ \ \ \ \ \ \ \ def\ visitar(nodo):}
+\codigo{127}{\ \ \ \ \ \ \ \ \ \ \ \ nonlocal\ visitados,\ podadas}
+\codigo{128}{\ \ \ \ \ \ \ \ \ \ \ \ visitados\ +=\ 1}
+\codigo{129}{\ \ \ \ \ \ \ \ \ \ \ \ if\ nodo.vp\ is\ None:}
+\codigo{130}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ punto\ in\ nodo.points:}
+\codigo{131}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ evaluar(punto)}
+\codigo{132}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return}
+\codigo{133}{\ \ \ \ \ \ \ \ \ \ \ \ delta\ =\ evaluar(nodo.vp)}
+\codigo{134}{\ \ \ \ \ \ \ \ \ \ \ \ mu\ =\ nodo.mu}
+\codigo{135}{\ \ \ \ \ \ \ \ \ \ \ \ primero\ =\ k\ is\ None\ or\ delta\ <\ mu}
+\codigo{136}{\ \ \ \ \ \ \ \ \ \ \ \ for\ interior\ in\ (primero,\ not\ primero):}
+\codigo{137}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ hijo\ =\ nodo.left\ if\ interior\ else\ nodo.right}
+\codigo{138}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ hijo\ is\ None:}
+\codigo{139}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ continue}
+\codigo{140}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \#\ Releer\ el\ radio\ después\ de\ explorar\ el\ primer\ hijo.}
+\codigo{141}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ margen\ =\ delta-radio-mu\ if\ interior\ else\ mu-(delta+radio)}
+\codigo{142}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \#\ Conservar\ fronteras\ afectadas\ por\ redondeo\ de\ coma\ flotante.}
+\codigo{143}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ entrar\ =\ margen\ <=\ 1e-12\ *\ max(delta,\ mu,\ radio)}
+\codigo{144}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ trazar:}
+\codigo{145}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ condicion\ =\ "delta-tau\ <=\ mu"\ if\ interior\ else\ "delta+tau\ >=\ mu"}
+\codigo{146}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pasos.append(f"id=\{nodo.vp.id:3\}\ delta=\{delta:.4f\}\ mu=\{mu:.4f\}\ "}
+\codigo{147}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ f"tau=\{radio:.4f\}\ \{condicion\}\ "}
+\codigo{148}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ f"\{'ENTRAR'\ if\ entrar\ else\ 'PODAR'\}")}
+\codigo{149}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ entrar:}
+\codigo{150}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ visitar(hijo)}
+\codigo{151}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{152}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ podadas\ +=\ 1}
+\vskip 3pt
+\codigo{154}{\ \ \ \ \ \ \ \ if\ self.root:}
+\codigo{155}{\ \ \ \ \ \ \ \ \ \ \ \ visitar(self.root)}
+\codigo{156}{\ \ \ \ \ \ \ \ if\ k\ is\ not\ None:}
+\codigo{157}{\ \ \ \ \ \ \ \ \ \ \ \ pares\ =\ [(-d,\ p)\ for\ d,\ \_,\ p\ in\ heap]}
+\codigo{158}{\ \ \ \ \ \ \ \ pares.sort(key=lambda\ par:\ (par[0],\ par[1].id))}
+\codigo{159}{\ \ \ \ \ \ \ \ datos\ =\ dict(distance\_evals=medir.count,\ nodes\_visited=visitados,}
+\codigo{160}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ branches\_pruned=podadas,\ elapsed\_ms=1000*(perf\_counter()-inicio))}
+\codigo{161}{\ \ \ \ \ \ \ \ if\ trazar:}
+\codigo{162}{\ \ \ \ \ \ \ \ \ \ \ \ datos.update(trace=pasos,\ evaluated\_ids=ids)}
+\codigo{163}{\ \ \ \ \ \ \ \ return\ pares,\ datos}
+}
+\pie
+\pagina{04 / DEMOSTRACIÓN}{Entrada de datos y comparación de resultados}{La consulta predeterminada usa el registro 143 de Iris en cuatro dimensiones. También se pueden introducir cuatro medidas en centímetros, en el orden del archivo CSV.}
+\archivo{demo.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{"""Demostración\ para\ la\ defensa\ presencial."""}
+\codigo{2}{import\ argparse}
+\codigo{3}{import\ math}
+\codigo{4}{from\ pathlib\ import\ Path}
+\codigo{5}{from\ src\ import\ brute\_force}
+\codigo{6}{from\ src.dataset\ import\ generate\_uniform,\ load\_iris\_4d}
+\codigo{7}{from\ src.metrics\ import\ euclidean\_distance,\ verify\_metric\_axioms,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ squared\_euclidean\_counterexample}
+\codigo{8}{from\ src.vptree\ import\ VPTree}
+\vskip 3pt
+\vskip 3pt
+\codigo{11}{def\ elegir(datos):}
+\codigo{12}{\ \ \ \ while\ True:}
+\codigo{13}{\ \ \ \ \ \ \ \ try:}
+\codigo{14}{\ \ \ \ \ \ \ \ \ \ \ \ valores\ =\ (input("ID\ 0-149\ [143]\ o\ cuatro\ medidas\ en\ cm\ separadas\ por\ espacios:\ ")}
+\codigo{15}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ or\ "143").split()}
+\codigo{16}{\ \ \ \ \ \ \ \ \ \ \ \ if\ len(valores)\ ==\ 1\ and\ 0\ <=\ int(valores[0])\ <\ len(datos):}
+\codigo{17}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ q\ =\ datos[int(valores[0])].coords}
+\codigo{18}{\ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{19}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ q\ =\ tuple(map(float,\ valores))}
+\codigo{20}{\ \ \ \ \ \ \ \ \ \ \ \ k\ =\ int(input("Vecinos\ [5]:\ ")\ or\ 5)}
+\codigo{21}{\ \ \ \ \ \ \ \ \ \ \ \ r\ =\ float(input("Radio\ [0.6]:\ ")\ or\ .6)}
+\codigo{22}{\ \ \ \ \ \ \ \ \ \ \ \ if\ len(q)\ ==\ 4\ and\ all(math.isfinite(x)\ and\ x\ >=\ 0\ for\ x\ in\ (*q,\ r))\ and\ k\ >\ 0:}
+\codigo{23}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ q,\ k,\ r}
+\codigo{24}{\ \ \ \ \ \ \ \ except\ ValueError:}
+\codigo{25}{\ \ \ \ \ \ \ \ \ \ \ \ pass}
+\codigo{26}{\ \ \ \ \ \ \ \ print("Entrada\ inválida.\ Usa\ punto\ decimal,\ k\ positivo\ y\ medidas\ no\ negativas.")}
+\vskip 3pt
+\vskip 3pt
+\codigo{29}{def\ comparar(datos,\ arbol,\ q,\ metodo,\ valor):}
+\codigo{30}{\ \ \ \ vecinos\ =\ metodo\ ==\ "knn\_query"}
+\codigo{31}{\ \ \ \ print(f"\textbackslash{}n\{'Vecinos\ k'\ if\ vecinos\ else\ 'Rango\ r'\}\ =\ \{valor\}")}
+\codigo{32}{\ \ \ \ base,\ b\ =\ getattr(brute\_force,\ metodo)(datos,\ q,\ valor)}
+\codigo{33}{\ \ \ \ real,\ a\ =\ getattr(arbol,\ metodo)(q,\ valor,\ trace=vecinos)}
+\codigo{34}{\ \ \ \ if\ base\ !=\ real:}
+\codigo{35}{\ \ \ \ \ \ \ \ raise\ AssertionError("Diferencia\ frente\ a\ la\ búsqueda\ lineal")}
+\codigo{36}{\ \ \ \ print("\ \ \ \ Fuerza\ bruta\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ VPT")}
+\codigo{37}{\ \ \ \ print("\ ID\ Especie\ \ \ \ \ \ Distancia\ \ \ \ ID\ Especie\ \ \ \ \ \ Distancia")}
+\vskip 3pt
+\codigo{39}{\ \ \ \ def\ fila(par):}
+\codigo{40}{\ \ \ \ \ \ \ \ distancia,\ p\ =\ par}
+\codigo{41}{\ \ \ \ \ \ \ \ return\ f"\{p.id:3\}\ \{p.label:12\}\ \{distancia:9.6f\}"}
+\vskip 3pt
+\codigo{43}{\ \ \ \ for\ x,\ y\ in\ zip(base,\ real):}
+\codigo{44}{\ \ \ \ \ \ \ \ print(f"\{fila(x)\}\ \ \ \{fila(y)\}")}
+\codigo{45}{\ \ \ \ print(f"EXACTO\ |\ \{len(real)\}\ resultados\ |\ Evaluaciones:\ \{b['distance\_evals']\}\ frente\ a\ "}
+\codigo{46}{\ \ \ \ \ \ \ \ \ \ f"\{a['distance\_evals']\}\ |\ Ahorro:\ \{100*(1-a['distance\_evals']/len(datos)):.2f\}\%\ "}
+\codigo{47}{\ \ \ \ \ \ \ \ \ \ f"|\ Ramas\ podadas:\ \{a['branches\_pruned']\}")}
+\codigo{48}{\ \ \ \ return\ a}
+\vskip 3pt
+\vskip 3pt
+}
+\medskip\textbf{Ejecución desde la carpeta del proyecto}\par\smallskip\texttt{python demo.py -{}-quick-bench}\par\texttt{python demo.py -{}-auto -{}-quick-bench}\par\pie
+\pagina{04 / DEMOSTRACIÓN}{Ejecución y contraste entre dimensiones}{El ensayo compara diez consultas en 2D y 24D con 5\,000 registros. La traza muestra la decisión en cada rama.}
+\archivo{demo.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{51}{def\ ensayo():}
+\codigo{52}{\ \ \ \ print("\textbackslash{}n5.\ Uniforme,\ n\ =\ 5000,\ k\ =\ 5,\ promedios\ de\ 10\ consultas")}
+\codigo{53}{\ \ \ \ print("\ Dim.\ \ \ \ Eval.\ lineal\ /\ VPT\ \ \ \ \ ms\ lineal\ /\ VPT\ \ \ \ \ Ahorro")}
+\codigo{54}{\ \ \ \ for\ d\ in\ (2,\ 24):}
+\codigo{55}{\ \ \ \ \ \ \ \ puntos\ =\ generate\_uniform(5000,\ d)}
+\codigo{56}{\ \ \ \ \ \ \ \ arbol\ =\ VPTree(puntos)}
+\codigo{57}{\ \ \ \ \ \ \ \ ev\ =\ tiempo\ =\ base\ =\ 0}
+\codigo{58}{\ \ \ \ \ \ \ \ for\ q\ in\ generate\_uniform(10,\ d,\ 43):}
+\codigo{59}{\ \ \ \ \ \ \ \ \ \ \ \ pares,\ a\ =\ arbol.knn\_query(q,\ 5)}
+\codigo{60}{\ \ \ \ \ \ \ \ \ \ \ \ referencia,\ b\ =\ brute\_force.knn\_query(puntos,\ q,\ 5)}
+\codigo{61}{\ \ \ \ \ \ \ \ \ \ \ \ if\ pares\ !=\ referencia:}
+\codigo{62}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ raise\ AssertionError("Resultados\ distintos")}
+\codigo{63}{\ \ \ \ \ \ \ \ \ \ \ \ ev\ +=\ a["distance\_evals"]}
+\codigo{64}{\ \ \ \ \ \ \ \ \ \ \ \ tiempo\ +=\ a["elapsed\_ms"]}
+\codigo{65}{\ \ \ \ \ \ \ \ \ \ \ \ base\ +=\ b["elapsed\_ms"]}
+\codigo{66}{\ \ \ \ \ \ \ \ print(f"\{d:4\}\ \ \ \ \ \ \ \ \ \ 5000\ /\ \{ev/10:6.1f\}\ \ \ \ \ \ \ \{base/10:7.3f\}\ /\ \{tiempo/10:7.3f\}\ \ \ "}
+\codigo{67}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ f"\{100*(1-ev/50000):6.2f\}\%")}
+\vskip 3pt
+\vskip 3pt
+\codigo{70}{def\ main():}
+\codigo{71}{\ \ \ \ opciones\ =\ argparse.ArgumentParser(description=\_\_doc\_\_)}
+\codigo{72}{\ \ \ \ opciones.add\_argument("--auto",\ action="store\_true",\ help="Sin\ pausas")}
+\codigo{73}{\ \ \ \ opciones.add\_argument("--quick-bench",\ action="store\_true",\ help="Comparar\ 2D\ y\ 24D")}
+\codigo{74}{\ \ \ \ args\ =\ opciones.parse\_args()}
+\vskip 3pt
+\codigo{76}{\ \ \ \ def\ pausa():}
+\codigo{77}{\ \ \ \ \ \ \ \ if\ not\ args.auto:}
+\codigo{78}{\ \ \ \ \ \ \ \ \ \ \ \ input("\textbackslash{}nPulsa\ Intro\ para\ continuar...")}
+\vskip 3pt
+\codigo{80}{\ \ \ \ datos\ =\ load\_iris\_4d(Path(\_\_file\_\_).resolve().parent\ /\ "data/iris.csv")}
+\codigo{81}{\ \ \ \ print("1.\ Iris\ |\ 150\ registros\ |\ 4\ medidas\ en\ cm\ |\ L2")}
+\codigo{82}{\ \ \ \ if\ not\ verify\_metric\_axioms(datos,\ euclidean\_distance):}
+\codigo{83}{\ \ \ \ \ \ \ \ raise\ ValueError("Fallo\ métrico")}
+\codigo{84}{\ \ \ \ print("Muestra\ válida:\ no\ negatividad,\ identidad,\ simetría\ y\ desigualdad\ triangular.")}
+\codigo{85}{\ \ \ \ largo,\ suma\ =\ squared\_euclidean\_counterexample()}
+\codigo{86}{\ \ \ \ print(f"Con\ d$^2$\ en\ 0,\ 1\ y\ 2\ falla\ la\ desigualdad\ triangular:\ \{largo\}\ >\ 1\ +\ 1\ =\ \{suma\}")}
+\codigo{87}{\ \ \ \ pausa()}
+\codigo{88}{\ \ \ \ arbol\ =\ VPTree(datos)}
+\codigo{89}{\ \ \ \ print(f"2.\ Máxima\ varianza\ |\ \{arbol.node\_count\}\ nodos\ |\ \{arbol.leaf\_count\}\ hojas\ |\ "}
+\codigo{90}{\ \ \ \ \ \ \ \ \ \ f"altura\ \{arbol.height\}\ |\ \{arbol.build\_distance\_evals\}\ evaluaciones\ |\ "}
+\codigo{91}{\ \ \ \ \ \ \ \ \ \ f"\{arbol.build\_time\_ms:.3f\}\ ms")}
+\codigo{92}{\ \ \ \ q,\ k,\ r\ =\ (datos[143].coords,\ 5,\ .6)\ if\ args.auto\ else\ elegir(datos)}
+\codigo{93}{\ \ \ \ print(f"\textbackslash{}n3.\ Consulta\ \{q\}\ cm\ |\ Se\ incluye\ el\ propio\ registro")}
+\codigo{94}{\ \ \ \ info\ =\ comparar(datos,\ arbol,\ q,\ "knn\_query",\ k)}
+\codigo{95}{\ \ \ \ comparar(datos,\ arbol,\ q,\ "range\_query",\ r)}
+\codigo{96}{\ \ \ \ pausa()}
+\codigo{97}{\ \ \ \ print("4.\ Traza\ k-NN\ |\ delta:\ distancia\ al\ pivote,\ mu:\ umbral,\ tau:\ radio\ actual")}
+\codigo{98}{\ \ \ \ print("Interior\ con\ resta,\ exterior\ con\ suma.\ Valores\ mostrados\ redondeados.")}
+\codigo{99}{\ \ \ \ for\ i,\ paso\ in\ enumerate(info["trace"],\ 1):}
+\codigo{100}{\ \ \ \ \ \ \ \ print(f"\{i:3\}.\ \{paso\}")}
+\codigo{101}{\ \ \ \ if\ args.quick\_bench:}
+\codigo{102}{\ \ \ \ \ \ \ \ pausa()}
+\codigo{103}{\ \ \ \ \ \ \ \ ensayo()}
+\vskip 3pt
+\vskip 3pt
+\codigo{106}{if\ \_\_name\_\_\ ==\ "\_\_main\_\_":}
+\codigo{107}{\ \ \ \ main()}
+}
+\pie
+\pagina{05 / VALIDACIÓN}{Pruebas automatizadas}{\texttt{python -m unittest discover -s tests -v}\hfill 6 de 6 pruebas aprobadas}
+\archivo{tests/test\_vptree.py}{\ttfamily\fontsize{9.1}{10.1}\selectfont
+\codigo{1}{import\ math}
+\codigo{2}{import\ unittest}
+\codigo{3}{from\ pathlib\ import\ Path}
+\codigo{4}{from\ src\ import\ brute\_force}
+\codigo{5}{from\ src.dataset\ import\ DataPoint,\ generate\_uniform,\ generate\_clustered,\ load\_iris\_2d,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ load\_iris\_4d}
+\codigo{6}{from\ src.metrics\ import\ euclidean\_distance,\ verify\_metric\_axioms,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ squared\_euclidean\_counterexample}
+\codigo{7}{from\ src.vptree\ import\ VPTree}
+\vskip 3pt
+\codigo{9}{IRIS\ =\ Path(\_\_file\_\_).resolve().parents[1]\ /\ "data/iris.csv"}
+\vskip 3pt
+\vskip 3pt
+\codigo{12}{class\ PruebasVPT(unittest.TestCase):}
+\codigo{13}{\ \ \ \ def\ test\_axiomas(self):}
+\codigo{14}{\ \ \ \ \ \ \ \ self.assertTrue(verify\_metric\_axioms(load\_iris\_4d(IRIS),\ euclidean\_distance))}
+\codigo{15}{\ \ \ \ \ \ \ \ self.assertEqual(squared\_euclidean\_counterexample(),\ (4,\ 2))}
+\codigo{16}{\ \ \ \ \ \ \ \ for\ funcion\ in\ (lambda\ a,\ b:\ -abs(a[0]-b[0]),\ lambda\ a,\ b:\ 0,}
+\codigo{17}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ lambda\ a,\ b:\ abs(a[0]-b[0])*(1+a[0]),}
+\codigo{18}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ lambda\ a,\ b:\ (a[0]-b[0])**2):}
+\codigo{19}{\ \ \ \ \ \ \ \ \ \ \ \ self.assertFalse(verify\_metric\_axioms([(0,),\ (1,),\ (2,)],\ funcion))}
+\vskip 3pt
+\codigo{21}{\ \ \ \ def\ comparar(self,\ puntos,\ consultas):}
+\codigo{22}{\ \ \ \ \ \ \ \ n\ =\ len(puntos)}
+\codigo{23}{\ \ \ \ \ \ \ \ for\ estrategia\ in\ ("random",\ "max\_variance"):}
+\codigo{24}{\ \ \ \ \ \ \ \ \ \ \ \ for\ hoja\ in\ (1,\ 8):}
+\codigo{25}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ with\ self.subTest(n=n,\ estrategia=estrategia,\ hoja=hoja):}
+\codigo{26}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ arbol\ =\ VPTree(puntos,\ leaf\_size=hoja,\ pivot\_strategy=estrategia)}
+\codigo{27}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertEqual(arbol.validate\_invariants(),\ n)}
+\codigo{28}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ n\ and\ hoja\ ==\ 1:}
+\codigo{29}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertEqual(arbol.node\_count,\ n)}
+\codigo{30}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertLessEqual(arbol.height,\ math.floor(math.log2(n))+1)}
+\codigo{31}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ q\ in\ consultas:}
+\codigo{32}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ metodo,\ valores\ in\ [("knn\_query",\ (1,\ 5,\ n+1)),}
+\codigo{33}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ("range\_query",\ (0,\ .6,\ 1,\ 1e9))]:}
+\codigo{34}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ valor\ in\ valores:}
+\codigo{35}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ esperado,\ base\ =\ getattr(brute\_force,\ metodo)(puntos,\ q,\ valor)}
+\codigo{36}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ real,\ info\ =\ getattr(arbol,\ metodo)(q,\ valor,\ True)}
+\codigo{37}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertEqual(base["distance\_evals"],\ n)}
+\codigo{38}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertEqual(info["distance\_evals"],}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ len(set(info["evaluated\_ids"])))}
+\codigo{39}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertEqual([p.id\ for\ \_,\ p\ in\ real],\ [p.id\ for\ \_,\ p\ in}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ esperado])}
+\codigo{40}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ (a,\ \_),\ (b,\ \_)\ in\ zip(real,\ esperado):}
+\codigo{41}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertAlmostEqual(a,\ b,\ delta=1e-9)}
+\vskip 3pt
+\codigo{43}{\ \ \ \ def\ test\_vacio\_unico\_duplicados(self):}
+\codigo{44}{\ \ \ \ \ \ \ \ for\ n\ in\ (0,\ 1,\ 40):}
+\codigo{45}{\ \ \ \ \ \ \ \ \ \ \ \ self.comparar([DataPoint(i,\ (0.,))\ for\ i\ in\ reversed(range(n))],\ [(0.,),\ (1.,)])}
+\vskip 3pt
+\codigo{47}{\ \ \ \ def\ test\_empates\_en\_mediana(self):}
+\codigo{48}{\ \ \ \ \ \ \ \ self.comparar([DataPoint(i,\ (float(i\ \%\ 3),))\ for\ i\ in\ range(45)],\ [(1.,),\ (0.,)])}
+\vskip 3pt
+\codigo{50}{\ \ \ \ def\ test\_iris(self):}
+\codigo{51}{\ \ \ \ \ \ \ \ for\ cargar\ in\ (load\_iris\_2d,\ load\_iris\_4d):}
+\codigo{52}{\ \ \ \ \ \ \ \ \ \ \ \ datos\ =\ cargar(IRIS)}
+\codigo{53}{\ \ \ \ \ \ \ \ \ \ \ \ self.comparar(datos,\ datos[::7])}
+\vskip 3pt
+\codigo{55}{\ \ \ \ def\ test\_sinteticos(self):}
+\codigo{56}{\ \ \ \ \ \ \ \ for\ d\ in\ (2,\ 4,\ 8,\ 24,\ 32):}
+\codigo{57}{\ \ \ \ \ \ \ \ \ \ \ \ for\ generar\ in\ (generate\_uniform,\ generate\_clustered):}
+\codigo{58}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.comparar(generar(120,\ d),\ generate\_uniform(6,\ d,\ 43))}
+\vskip 3pt
+\codigo{60}{\ \ \ \ def\ test\_poda(self):}
+\codigo{61}{\ \ \ \ \ \ \ \ arbol\ =\ VPTree(generate\_uniform(500,\ 2))}
+\codigo{62}{\ \ \ \ \ \ \ \ for\ q\ in\ generate\_uniform(10,\ 2,\ 43):}
+\codigo{63}{\ \ \ \ \ \ \ \ \ \ \ \ for\ \_,\ datos\ in\ (arbol.knn\_query(q,\ 5),\ arbol.range\_query(q,\ .1)):}
+\codigo{64}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertLess(datos["distance\_evals"],\ 500)}
+\codigo{65}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ self.assertGreater(datos["branches\_pruned"],\ 0)}
+}
+\pie
+\pagina{ANEXO / EXPERIMENTOS}{Medición y validación experimental}{Cada consulta del árbol se contrasta con la referencia lineal. La primera diferencia interrumpe la medición.}
+\archivo{src/experiments.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{1}{import\ csv}
+\codigo{2}{import\ json}
+\codigo{3}{import\ math}
+\codigo{4}{import\ random}
+\codigo{5}{from\ pathlib\ import\ Path}
+\codigo{6}{from\ .\ import\ brute\_force\ as\ lineal}
+\codigo{7}{from\ .dataset\ import\ load\_iris\_2d,\ load\_iris\_4d,\ generate\_uniform}
+\codigo{8}{from\ .metrics\ import\ euclidean\_distance}
+\codigo{9}{from\ .vptree\ import\ VPTree}
+\vskip 3pt
+\codigo{11}{BASE\ =\ Path(\_\_file\_\_).resolve().parents[1]}
+\codigo{12}{IRIS\ =\ BASE\ /\ "data/iris.csv"}
+\codigo{13}{SALIDA\ =\ BASE\ /\ "results"}
+\codigo{14}{DIM\ =\ [2,\ 4,\ 8,\ 12,\ 16,\ 24,\ 32]}
+\vskip 3pt
+\vskip 3pt
+\codigo{17}{def\ medir():}
+\codigo{18}{\ \ \ \ tablas\ =\ \{nombre:\ []\ for\ nombre\ in\ ("iris",\ "escala",\ "dimension",\ "construccion",}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ "concentracion")\}}
+\vskip 3pt
+\codigo{20}{\ \ \ \ def\ serie(nombre,\ puntos,\ consultas,\ casos):}
+\codigo{21}{\ \ \ \ \ \ \ \ n,\ d\ =\ len(puntos),\ len(puntos[0].coords)}
+\codigo{22}{\ \ \ \ \ \ \ \ print(nombre,\ n,\ d,\ flush=True)}
+\codigo{23}{\ \ \ \ \ \ \ \ metodos\ =\ \{"Lineal":\ None\}}
+\codigo{24}{\ \ \ \ \ \ \ \ for\ estrategia,\ hoja\ in\ [("random",\ 1),\ ("max\_variance",\ 1),\ ("max\_variance",\ 8)]:}
+\codigo{25}{\ \ \ \ \ \ \ \ \ \ \ \ clave\ =\ estrategia\ if\ hoja\ ==\ 1\ else\ "bloque"}
+\codigo{26}{\ \ \ \ \ \ \ \ \ \ \ \ arbol\ =\ metodos[clave]\ =\ VPTree(puntos,\ pivot\_strategy=estrategia,\ leaf\_size=hoja)}
+\codigo{27}{\ \ \ \ \ \ \ \ \ \ \ \ tablas["construccion"].append(dict(serie=nombre,\ n=n,\ d=d,\ metodo=clave,}
+\codigo{28}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ nodos=arbol.node\_count,\ hojas=arbol.leaf\_count,\ altura=arbol.height,}
+\codigo{29}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ referencia=math.floor(math.log2(n)),\ evaluaciones=arbol.build\_distance\_evals,}
+\codigo{30}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ms=arbol.build\_time\_ms))}
+\codigo{31}{\ \ \ \ \ \ \ \ for\ tipo,\ parametro\ in\ casos:}
+\codigo{32}{\ \ \ \ \ \ \ \ \ \ \ \ referencia\ =\ []}
+\codigo{33}{\ \ \ \ \ \ \ \ \ \ \ \ for\ clave,\ arbol\ in\ metodos.items():}
+\codigo{34}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ datos\ =\ []}
+\codigo{35}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ funcion\ =\ "knn\_query"\ if\ tipo\ ==\ "k"\ else\ "range\_query"}
+\codigo{36}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ i,\ q\ in\ enumerate(consultas):}
+\codigo{37}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ arbol:}
+\codigo{38}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pares,\ info\ =\ getattr(arbol,\ funcion)(q,\ parametro)}
+\codigo{39}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ pares\ !=\ referencia[i]:}
+\codigo{40}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ raise\ AssertionError((nombre,\ n,\ d,\ clave,\ tipo,\ parametro,\ i))}
+\codigo{41}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{42}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pares,\ info\ =\ getattr(lineal,\ funcion)(puntos,\ q,\ parametro)}
+\codigo{43}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ referencia.append(pares)}
+\codigo{44}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ datos.append(info)}
+\vskip 3pt
+\codigo{46}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ def\ media(campo):}
+\codigo{47}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ return\ sum(f.get(campo,\ 0)\ for\ f\ in\ datos)/len(datos)}
+\vskip 3pt
+\codigo{49}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ev\ =\ media("distance\_evals")}
+\codigo{50}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ tablas[nombre].append(dict(n=n,\ d=d,\ tipo=tipo,\ parametro=parametro,}
+\codigo{51}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ metodo=clave,\ consultas=len(datos),\ evaluaciones=ev,}
+\codigo{52}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ evaluado\_pct=100*ev/n,\ ahorro\_pct=100*(n-ev)/n,}
+\codigo{53}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ nodos=media("nodes\_visited"),\ podadas=media("branches\_pruned"),}
+\codigo{54}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ms=media("elapsed\_ms"),\ exactitud\_pct=100))}
+\vskip 3pt
+}
+\pie
+\pagina{ANEXO / EXPERIMENTOS}{Configuraciones y exportación de resultados}{El experimento usa Iris y datos uniformes. Guarda los promedios en CSV y JSON. Matplotlib interviene únicamente en la generación de gráficos.}
+\archivo{src/experiments.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{56}{\ \ \ \ for\ carga,\ radios\ in\ [(load\_iris\_2d,\ (.2,\ .4,\ .6,\ 1.)),\ (load\_iris\_4d,\ (.4,\ .6,\ .8,\ 1.2))]:}
+\codigo{57}{\ \ \ \ \ \ \ \ puntos\ =\ carga(IRIS)}
+\codigo{58}{\ \ \ \ \ \ \ \ serie("iris",\ puntos,\ random.Random(42).sample(puntos,\ 50),}
+\codigo{59}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ [("k",\ k)\ for\ k\ in\ (1,\ 3,\ 5,\ 10)]\ +\ [("r",\ r)\ for\ r\ in\ radios])}
+\codigo{60}{\ \ \ \ for\ d\ in\ (2,\ 4):}
+\codigo{61}{\ \ \ \ \ \ \ \ for\ n\ in\ (500,\ 1000,\ 2500,\ 5000,\ 10000,\ 20000):}
+\codigo{62}{\ \ \ \ \ \ \ \ \ \ \ \ serie("escala",\ generate\_uniform(n,\ d),\ generate\_uniform(50,\ d,\ 43),}
+\codigo{63}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ [("k",\ 5),\ ("r",\ .1)])}
+\codigo{64}{\ \ \ \ for\ d\ in\ DIM:}
+\codigo{65}{\ \ \ \ \ \ \ \ puntos\ =\ generate\_uniform(5000,\ d)}
+\codigo{66}{\ \ \ \ \ \ \ \ serie("dimension",\ puntos,\ generate\_uniform(50,\ d,\ 43),\ [("k",\ 5)])}
+\codigo{67}{\ \ \ \ \ \ \ \ valores\ =\ distancias(puntos)}
+\codigo{68}{\ \ \ \ \ \ \ \ media\ =\ sum(valores)/len(valores)}
+\codigo{69}{\ \ \ \ \ \ \ \ sigma\ =\ math.sqrt(sum((v-media)**2\ for\ v\ in\ valores)/len(valores))}
+\codigo{70}{\ \ \ \ \ \ \ \ tablas["concentracion"].append(dict(d=d,\ media=media,\ sigma=sigma,\ razon=sigma/media))}
+\codigo{71}{\ \ \ \ ruta\ =\ SALIDA\ /\ "tables"}
+\codigo{72}{\ \ \ \ ruta.mkdir(exist\_ok=True,\ parents=True)}
+\codigo{73}{\ \ \ \ for\ nombre,\ filas\ in\ tablas.items():}
+\codigo{74}{\ \ \ \ \ \ \ \ with\ (ruta\ /\ (nombre+".csv")).open("w",\ newline="",\ encoding="utf8")\ as\ archivo:}
+\codigo{75}{\ \ \ \ \ \ \ \ \ \ \ \ escritor\ =\ csv.DictWriter(archivo,\ fieldnames=filas[0])}
+\codigo{76}{\ \ \ \ \ \ \ \ \ \ \ \ escritor.writeheader()}
+\codigo{77}{\ \ \ \ \ \ \ \ \ \ \ \ escritor.writerows(filas)}
+\codigo{78}{\ \ \ \ (SALIDA\ /\ "metrics\_summary.json").write\_text(json.dumps(tablas,\ indent=2),\ encoding="utf8")}
+\codigo{79}{\ \ \ \ return\ tablas}
+\vskip 3pt
+\vskip 3pt
+\codigo{82}{def\ distancias(puntos):}
+\codigo{83}{\ \ \ \ return\ [euclidean\_distance(puntos[0].coords,\ p.coords)\ for\ p\ in\ puntos[1:]]}
+\vskip 3pt
+\codigo{85}{def\ graficar(tablas):}
+\codigo{86}{\ \ \ \ import\ matplotlib}
+\codigo{87}{\ \ \ \ matplotlib.use("Agg")}
+\codigo{88}{\ \ \ \ import\ matplotlib.pyplot\ as\ plt}
+\codigo{89}{\ \ \ \ from\ matplotlib.patches\ import\ Circle}
+\vskip 3pt
+\codigo{91}{\ \ \ \ ruta\ =\ SALIDA\ /\ "figures"}
+\codigo{92}{\ \ \ \ ruta.mkdir(exist\_ok=True)}
+\codigo{93}{\ \ \ \ plt.rcParams.update(\{"font.size":\ 11,\ "axes.spines.top":\ False,}
+\codigo{94}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ "axes.spines.right":\ False,\ "pdf.fonttype":\ 42\})}
+\codigo{95}{\ \ \ \ azul,\ naranja,\ verde,\ gris\ =\ "\#0072B2",\ "\#D55E00",\ "\#008461",\ "\#495361"}
+\codigo{96}{\ \ \ \ estilos\ =\ \{"Lineal":\ (gris,\ "s--",\ "Fuerza\ bruta"),\ "random":\ (naranja,\ "\textasciicircum{}:",\ "Aleatorio"),}
+\codigo{97}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ "max\_variance":\ (azul,\ "o-",\ "Máx.\ varianza"),}
+\codigo{98}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ "bloque":\ (verde,\ "x-.",\ "Máx.\ varianza\ $\cdot$\ hoja\ 8")\}}
+\vskip 3pt
+\codigo{100}{\ \ \ \ def\ guardar(fig,\ nombre):}
+\codigo{101}{\ \ \ \ \ \ \ \ for\ ext\ in\ ("png",\ "pdf"):}
+\codigo{102}{\ \ \ \ \ \ \ \ \ \ \ \ fig.savefig(ruta\ /\ f"\{nombre\}.\{ext\}",\ dpi=300,\ bbox\_inches="tight",}
+\codigo{103}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pad\_inches=.16,\ facecolor="white")}
+\codigo{104}{\ \ \ \ \ \ \ \ plt.close(fig)}
+\vskip 3pt
+}
+\pie
+\pagina{ANEXO / EXPERIMENTOS}{Curvas y concentración de distancias}{Las curvas comparan el número de evaluaciones, los tiempos y la altura. El histograma usa distancias divididas por su media.}
+\archivo{src/experiments.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{106}{\ \ \ \ def\ curvas(nombre,\ paneles,\ eje,\ log=False):}
+\codigo{107}{\ \ \ \ \ \ \ \ fig,\ ejes\ =\ plt.subplots(1,\ 2,\ figsize=(11,\ 4.8))}
+\codigo{108}{\ \ \ \ \ \ \ \ fig.subplots\_adjust(bottom=.26,\ wspace=.32)}
+\codigo{109}{\ \ \ \ \ \ \ \ for\ ax,\ (titulo,\ filas,\ campo,\ unidad)\ in\ zip(ejes,\ paneles):}
+\codigo{110}{\ \ \ \ \ \ \ \ \ \ \ \ for\ metodo,\ (color,\ estilo,\ etiqueta)\ in\ estilos.items():}
+\codigo{111}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ serie\ =\ [f\ for\ f\ in\ filas\ if\ f["metodo"]\ ==\ metodo]}
+\codigo{112}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ if\ serie:}
+\codigo{113}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.plot([f[eje]\ for\ f\ in\ serie],\ [f[campo]\ for\ f\ in\ serie],}
+\codigo{114}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ estilo,\ color=color,\ label=etiqueta,\ markersize=5)}
+\codigo{115}{\ \ \ \ \ \ \ \ \ \ \ \ if\ campo\ ==\ "altura":}
+\codigo{116}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.plot([f[eje]\ for\ f\ in\ serie],\ [f["referencia"]\ for\ f\ in\ serie],}
+\codigo{117}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ "--",\ color=gris,\ label="$\lfloor$log$_2$\ n$\rfloor$")}
+\codigo{118}{\ \ \ \ \ \ \ \ \ \ \ \ if\ eje\ ==\ "n":}
+\codigo{119}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.set\_xscale("log")}
+\codigo{120}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.set\_xticks([500,\ 1000,\ 2500,\ 5000,\ 10000,\ 20000],}
+\codigo{121}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ["500",\ "1\ mil",\ "2,5\ mil",\ "5\ mil",\ "10\ mil",\ "20\ mil"])}
+\codigo{122}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.minorticks\_off()}
+\codigo{123}{\ \ \ \ \ \ \ \ \ \ \ \ else:}
+\codigo{124}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.set\_xticks([d\ for\ d\ in\ DIM\ if\ d\ <=\ serie[-1][eje]])}
+\codigo{125}{\ \ \ \ \ \ \ \ \ \ \ \ if\ log:}
+\codigo{126}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.set\_yscale("log")}
+\codigo{127}{\ \ \ \ \ \ \ \ \ \ \ \ ax.set(title=titulo,\ ylabel=unidad,\ xlabel="Registros\ (n)"\ if\ eje\ ==\ "n"\ else}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ "Dimensiones")}
+\codigo{128}{\ \ \ \ \ \ \ \ \ \ \ \ ax.grid(alpha=.2)}
+\codigo{129}{\ \ \ \ \ \ \ \ fig.legend(*ejes[0].get\_legend\_handles\_labels(),\ loc="lower\ center",\ ncol=4,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ frameon=False)}
+\codigo{130}{\ \ \ \ \ \ \ \ guardar(fig,\ nombre)}
+\vskip 3pt
+\codigo{132}{\ \ \ \ for\ tipo,\ titulo\ in\ [("k",\ "5\ vecinos"),\ ("r",\ "Rango\ $\cdot$\ r\ =\ 0,1")]:}
+\codigo{133}{\ \ \ \ \ \ \ \ for\ campo,\ unidad\ in\ [("evaluaciones",\ "Distancias\ por\ consulta"),\ ("ms",\ "Tiempo\ por}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ consulta\ (ms)")]:}
+\codigo{134}{\ \ \ \ \ \ \ \ \ \ \ \ curvas(f"escala\_\{tipo\}\_\{campo\}",\ [(f"\{titulo\}\ $\cdot$\ \{d\}D",}
+\codigo{135}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ [f\ for\ f\ in\ tablas["escala"]\ if\ f["tipo"]\ ==\ tipo\ and\ f["d"]\ ==\ d],}
+\codigo{136}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ campo,\ unidad)\ for\ d\ in\ (2,\ 4)],\ "n",\ True)}
+\codigo{137}{\ \ \ \ for\ campo,\ unidad\ in\ [("ms",\ "Tiempo\ (ms)"),\ ("evaluaciones",\ "Distancias\ calculadas"),}
+\codigo{138}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ("altura",\ "Altura\ en\ aristas")]:}
+\codigo{139}{\ \ \ \ \ \ \ \ curvas("construccion\_"+campo,\ [(f"Construcción\ $\cdot$\ \{d\}D",}
+\codigo{140}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ [f\ for\ f\ in\ tablas["construccion"]\ if\ f["serie"]\ ==\ "escala"\ and\ f["d"]\ ==\ d],}
+\codigo{141}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ campo,\ unidad)\ for\ d\ in\ (2,\ 4)],\ "n",\ campo\ !=\ "altura")}
+\codigo{142}{\ \ \ \ filas\ =\ tablas["dimension"]}
+\codigo{143}{\ \ \ \ curvas("dimension\_poda",\ [("Puntos\ evaluados",\ filas,\ "evaluado\_pct",\ "\%\ del\ total"),}
+\codigo{144}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ("Puntos\ descartados\ por\ poda",\ filas,\ "ahorro\_pct",\ "\%\ del}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ total")],\ "d")}
+\codigo{145}{\ \ \ \ curvas("dimension\_tiempo",\ [(titulo,\ [f\ for\ f\ in\ filas\ if\ f["d"]\ <=\ limite],\ "ms",\ "Tiempo}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ por\ consulta\ (ms)")}
+\codigo{146}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ for\ titulo,\ limite\ in\ [("5\ vecinos\ $\cdot$\ n\ =\ 5000",\ 32),\ ("Detalle}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ hasta\ 12D",\ 12)]],\ "d")}
+\vskip 3pt
+\codigo{148}{\ \ \ \ fig,\ (a,\ b)\ =\ plt.subplots(1,\ 2,\ figsize=(10,\ 4),\ layout="constrained")}
+\codigo{149}{\ \ \ \ for\ d,\ color\ in\ [(2,\ azul),\ (32,\ naranja)]:}
+\codigo{150}{\ \ \ \ \ \ \ \ valores\ =\ distancias(generate\_uniform(5000,\ d))}
+\codigo{151}{\ \ \ \ \ \ \ \ media\ =\ sum(valores)/len(valores)}
+\codigo{152}{\ \ \ \ \ \ \ \ a.hist([x/media\ for\ x\ in\ valores],\ bins=40,\ density=True,\ alpha=.7,\ color=color,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ label=f"\{d\}D")}
+\codigo{153}{\ \ \ \ a.set(xlabel="Distancia\ /\ media",\ ylabel="Densidad",\ title="Distancias\ al\ registro\ 0")}
+\codigo{154}{\ \ \ \ a.legend()}
+\codigo{155}{\ \ \ \ b.plot(DIM,\ [f["razon"]\ for\ f\ in\ tablas["concentracion"]],\ "o-",\ color=azul)}
+\codigo{156}{\ \ \ \ b.set(xticks=DIM,\ xlabel="Dimensiones",\ ylabel="$\sigma$\ /\ media",\ title="Dispersión\ relativa")}
+\codigo{157}{\ \ \ \ guardar(fig,\ "concentracion")}
+\vskip 3pt
+}
+\pie
+\pagina{ANEXO / EXPERIMENTOS}{Particiones, poda y estructura en Iris}{Las figuras muestran las dos medidas de los pétalos. La consulta ilustrativa usa un radio de 0,4 cm. Para reproducir el experimento se ejecuta \texttt{python -m src.experiments}.}
+\archivo{src/experiments.py}{\ttfamily\fontsize{9.1}{10.65}\selectfont
+\codigo{159}{\ \ \ \ puntos\ =\ load\_iris\_2d(IRIS)}
+\codigo{160}{\ \ \ \ arbol\ =\ VPTree(puntos)}
+\codigo{161}{\ \ \ \ raiz\ =\ arbol.root}
+\vskip 3pt
+\codigo{163}{\ \ \ \ def\ plano():}
+\codigo{164}{\ \ \ \ \ \ \ \ fig,\ ax\ =\ plt.subplots(figsize=(10,\ 5.6))}
+\codigo{165}{\ \ \ \ \ \ \ \ ax.set(aspect="equal",\ xlabel="Longitud\ del\ pétalo\ (cm)",\ ylabel="Ancho\ del\ pétalo\ (cm)")}
+\codigo{166}{\ \ \ \ \ \ \ \ ax.grid(alpha=.15)}
+\codigo{167}{\ \ \ \ \ \ \ \ return\ fig,\ ax}
+\vskip 3pt
+\codigo{169}{\ \ \ \ def\ marcar(grupo,\ color,\ etiqueta,\ marca="o",\ tam=32):}
+\codigo{170}{\ \ \ \ \ \ \ \ ax.scatter(*zip(*(p.coords\ for\ p\ in\ grupo)),\ c=color,\ label=etiqueta,}
+\codigo{171}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ marker=marca,\ s=tam,\ alpha=.85,\ zorder=3)}
+\vskip 3pt
+\codigo{173}{\ \ \ \ fig,\ ax\ =\ plano()}
+\codigo{174}{\ \ \ \ for\ especie,\ color,\ marca\ in\ zip(("setosa",\ "versicolor",\ "virginica"),\ (azul,\ naranja,}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ verde),\ "o\textasciicircum{}s"):}
+\codigo{175}{\ \ \ \ \ \ \ \ marcar([p\ for\ p\ in\ puntos\ if\ p.label\ ==\ especie],\ color,\ especie,\ marca)}
+\codigo{176}{\ \ \ \ for\ nodo,\ estilo\ in\ zip((raiz,\ raiz.left,\ raiz.right),\ ("-",\ "--",\ ":")):}
+\codigo{177}{\ \ \ \ \ \ \ \ ax.add\_patch(Circle(nodo.vp.coords,\ nodo.mu,\ fill=False,\ ls=estilo,\ lw=2,}
+\codigo{178}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ label=f"Pivote\ \{nodo.vp.id\}"))}
+\codigo{179}{\ \ \ \ \ \ \ \ marcar([nodo.vp],\ "black",\ None,\ "*",\ 140)}
+\codigo{180}{\ \ \ \ ax.autoscale\_view()}
+\codigo{181}{\ \ \ \ ax.legend(loc="center\ left",\ bbox\_to\_anchor=(1,\ .5),\ frameon=False)}
+\codigo{182}{\ \ \ \ guardar(fig,\ "iris\_partitions\_2d")}
+\vskip 3pt
+\codigo{184}{\ \ \ \ fig,\ ax\ =\ plano()}
+\codigo{185}{\ \ \ \ q,\ r\ =\ (4.6,\ 1.5),\ .4}
+\codigo{186}{\ \ \ \ pares,\ info\ =\ arbol.range\_query(q,\ r,\ True)}
+\codigo{187}{\ \ \ \ ids\ =\ info["evaluated\_ids"]}
+\codigo{188}{\ \ \ \ marcar([p\ for\ p\ in\ puntos\ if\ p.id\ not\ in\ ids],\ "\#999999",\ f"Podados\ (\{150-len(ids)\})",\ "x")}
+\codigo{189}{\ \ \ \ marcar([p\ for\ p\ in\ puntos\ if\ p.id\ in\ ids],\ azul,\ f"Evaluados\ (\{len(ids)\})")}
+\codigo{190}{\ \ \ \ marcar([p\ for\ \_,\ p\ in\ pares],\ naranja,\ f"En\ rango\ (\{len(pares)\})",\ "D")}
+\codigo{191}{\ \ \ \ ax.add\_patch(Circle(q,\ r,\ fill=False,\ color=naranja,\ lw=2,\ label="Radio\ 0,4\ cm"))}
+\codigo{192}{\ \ \ \ ax.scatter(*q,\ marker="*",\ s=140,\ color="black",\ zorder=5,\ label="Consulta")}
+\codigo{193}{\ \ \ \ ax.legend(loc="upper\ left",\ ncol=2,\ frameon=False)}
+\codigo{194}{\ \ \ \ guardar(fig,\ "iris\_pruning\_example")}
+\vskip 3pt
+\codigo{196}{\ \ \ \ fig,\ ax\ =\ plt.subplots(figsize=(10,\ 4.2))}
+\codigo{197}{\ \ \ \ ax.axis("off")}
+\codigo{198}{\ \ \ \ ax.set(xlim=(0,\ 1),\ ylim=(-.5,\ 2.5))}
+\vskip 3pt
+\codigo{200}{\ \ \ \ def\ dibujar(nodo,\ x,\ y,\ salto):}
+\codigo{201}{\ \ \ \ \ \ \ \ ax.text(x,\ y,\ f"ID\ \{nodo.vp.id\}\textbackslash{}n$\mu$\ =\ \{nodo.mu:.3f\}\ cm\textbackslash{}nn\ =\ \{nodo.size\}",}
+\codigo{202}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ha="center",\ va="center",\ bbox=dict(boxstyle="round,pad=.45",\ fc="\#EDF6FC",}
+\codigo{$\hookrightarrow$}{\ \ \ \ \ \ \ \ \ \ ec=azul))}
+\codigo{203}{\ \ \ \ \ \ \ \ if\ y:}
+\codigo{204}{\ \ \ \ \ \ \ \ \ \ \ \ for\ hijo,\ signo\ in\ [(nodo.left,\ -1),\ (nodo.right,\ 1)]:}
+\codigo{205}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ destino\ =\ x\ +\ signo*salto}
+\codigo{206}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ ax.plot([x,\ destino],\ [y,\ y-1],\ color=gris,\ zorder=0)}
+\codigo{207}{\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ dibujar(hijo,\ destino,\ y-1,\ salto/2)}
+\vskip 3pt
+\codigo{209}{\ \ \ \ dibujar(raiz,\ .5,\ 2,\ .25)}
+\codigo{210}{\ \ \ \ guardar(fig,\ "iris\_tree\_structure")}
+\vskip 3pt
+\vskip 3pt
+\codigo{213}{if\ \_\_name\_\_\ ==\ "\_\_main\_\_":}
+\codigo{214}{\ \ \ \ graficar(medir())}
+\vskip 3pt
+}
+\pie
+\end{document}

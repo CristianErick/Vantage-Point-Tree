@@ -1,0 +1,303 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,tikz}
+\definecolor{mar}{HTML}{16496C}
+\definecolor{tinta}{HTML}{111111}
+\definecolor{cobre}{HTML}{A23F10}
+\setbeamercolor{normal text}{fg=tinta,bg=white}
+\setbeamercolor{structure}{fg=mar}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=8mm,text margin right=8mm}
+\setbeamertemplate{footline}{\hspace{8mm}\color{mar}\footnotesize VPT \quad Búsqueda en espacios métricos\hfill\insertframenumber\ / \inserttotalframenumber\hspace*{8mm}\vskip3mm}
+\setbeamertemplate{frametitle}{\vskip3mm{\color{mar}\Large\bfseries\insertframetitle\par}\vskip1mm{\color{mar}\hrule height .7pt}}
+\newcommand{\az}[1]{{\color{mar}\bfseries #1}}
+\newcommand{\repositorio}{\href{https://github.com/CristianErick/Vantage-Point-Tree}{\az{github.com/CristianErick/Vantage-Point-Tree}}}
+\newcommand{\fig}[2]{\includegraphics[width=#1]{../results/figures/#2.pdf}}
+\newcommand{\parrafo}[2]{\az{#1}\par\smallskip #2\par\medskip}
+\newcommand{\fase}[2]{\frametitle{Fase #1\quad #2}}
+\title{Vantage-Point Trees (VPT)}
+\author{Cristian Erick Cauna Anquise}
+\begin{document}
+\begin{frame}
+\az{Universidad Nacional del Altiplano}\par
+Escuela Profesional de Ingeniería de Sistemas
+\vskip9mm
+{\color{mar}\rule{17mm}{1.4pt}\par\medskip
+\Huge\bfseries Vantage-Point Trees (VPT):\par}
+\medskip{\LARGE Indexación y Búsqueda en Espacios Métricos\par}
+\vskip10mm
+Estructura de Datos Avanzadas\par\smallskip
+\textbf{Cristian Erick Cauna Anquise}\hfill Diciembre 2026
+\par\medskip\small Código fuente \quad \repositorio
+\end{frame}
+
+\begin{frame}{Problema y hoja de ruta}
+\noindent{\Large ¿Qué registros se parecen más a una consulta $q$?\par}
+\medskip
+El VPT busca respuestas exactas usando solo distancias, sin elegir ejes coordenados.
+\vskip6mm
+\begin{columns}[T,onlytextwidth]
+\column{.47\linewidth}
+\parrafo{Consulta por rango (Range Query)}{Devuelve todos los registros a distancia menor o igual que $r$.}
+\parrafo{Vecinos más cercanos ($k$-NN)}{Devuelve los $k$ registros más próximos, con desempate por identificador.}
+\column{.48\linewidth}
+\az{Recorrido de la defensa}
+\begin{enumerate}\setlength{\itemsep}{4pt}
+\item Fundamentos métricos.
+\item Estructura y construcción.
+\item Búsqueda y reglas de poda.
+\item Complejidad y validación con Iris y datos sintéticos.
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+\begin{frame}\fase{1}{Espacio métrico y axiomas}
+En $(X,d)$, la distancia entre elementos de $X$ cumple cuatro propiedades.
+\vskip5mm
+\begin{columns}[c,onlytextwidth]
+\column{.56\linewidth}
+\renewcommand{\arraystretch}{1.8}
+\begin{tabular}{@{}ll}
+No negatividad & $d(x,y)\ge0$\\
+Identidad & $d(x,y)=0\iff x=y$\\
+Simetría & $d(x,y)=d(y,x)$\\
+Desigualdad triangular & $d(x,z)\le d(x,y)+d(y,z)$
+\end{tabular}
+\column{.41\linewidth}
+\az{Distancia euclidiana real}
+\[d(x,y)=\sqrt{\sum_{i=1}^{D}(x_i-y_i)^2}\]
+La raíz cuadrada conserva la propiedad que justifica la poda.
+\end{columns}
+\vskip6mm
+\setlength{\fboxsep}{7pt}
+\fcolorbox{mar}{white}{\parbox{.94\linewidth}{\az{¿Qué falla con $d^2$?}\quad Para $0,1,2$ se obtiene $4>1+1$. La desigualdad triangular falla y se podrían descartar vecinos válidos.}}
+\end{frame}
+
+\begin{frame}\fase{1}{Tres formas de dividir el espacio}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,thick,draw=mar]
+\foreach \i/\nombre/\nota in {0/KD-Tree/Un eje coordenado,4.8/BST/Dos centros y un bisector,9.6/VPT/Un pivote y la mediana}{
+\begin{scope}[shift={(\i,0)}]
+\node[font=\large\bfseries,text=mar] at (2,3.55) {\nombre};
+\draw[mar!40] (0,0) rectangle (4,3);
+\foreach \x/\y in {.4/.7,.8/2.6,1.55/1.36,1.4/2.1,2.6/2.65,3.62/1.86,3.6/.4,2.2/.7,2.82/1.12,.6/1.45}
+\fill[tinta!65] (\x,\y) circle(1.5pt);
+\node at (2,-.45) {\nota};
+\end{scope}}
+\draw (2,0)--(2,3) (0,1.75)--(2,1.75) (2,1)--(4,1);
+\draw (6.05,3)--(7.55,0);
+\draw[dashed] (5.8,1)--(7.8,2);
+\fill[mar] (5.8,1) circle(2.5pt) node[below] {$a$} (7.8,2) circle(2.5pt) node[above] {$b$};
+\draw (11.6,1.5) circle(1.19) (11.6,1.5)-- (12.79,1.5) node[midway,above] {$\mu$};
+\fill[mar] (11.6,1.5) circle(2.5pt) node[left] {$p$};
+\end{tikzpicture}
+\vskip5mm
+\az{El VPT solo necesita $d(p,x)$.} La circunferencia ilustra en 2D la frontera de una bola en cualquier espacio métrico.
+\end{frame}
+
+\begin{frame}\fase{2}{Nodos y selección del pivote}
+\begin{columns}[c,onlytextwidth]
+\column{.48\linewidth}\centering
+\begin{tikzpicture}[every node/.style={align=center},thick]
+\node[draw=mar,rounded corners,inner sep=6pt] (a) at (0,2) {\texttt{VPNode}\\$\mathrm{vp}=p,\quad \mathrm{mu}=\mu$};
+\foreach \x/\nom/\op in {-1.65/left/\le,1.65/right/\ge}{
+\node[draw=mar,rounded corners,inner sep=5pt] (b) at (\x,0) {\texttt{\nom}\\$d(p,x)\op\mu$};
+\draw[mar,->] (a)--(b);}
+\node[draw=mar,inner sep=6pt] at (0,-1.65) {Hoja con \texttt{points} y \texttt{vp=None}\\\texttt{leaf\_size=1} o bloque de hasta 8};
+\end{tikzpicture}
+\column{.47\linewidth}
+\parrafo{\texttt{random}}{Elige un pivote al azar en $O(1)$.}
+\parrafo{\texttt{max\_variance}}{Compara hasta 16 candidatos con una misma muestra de hasta 16 puntos de prueba. Elige el de mayor varianza de distancias para favorecer la separación.}
+\az{Construcción estática}\par
+El árbol se carga por lotes antes de atender consultas.
+\end{columns}
+\end{frame}
+
+\begin{frame}\fase{2}{Construcción por mediana en Iris 2D}
+\begin{columns}[c,onlytextwidth]
+\column{.45\linewidth}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item Si $S$ está vacío, devolver \texttt{None}. Si cabe en una hoja, guardarlo.
+\item Elegir $p$ y formar $R=S\setminus\{p\}$.
+\item Ordenar $R$ por $(d(p,x),\mathrm{id})$.
+\item Calcular \texttt{mid = len(R)//2}.
+\item Fijar $\mu=d(p,R[\mathrm{mid}])$.
+\item Repetir en \texttt{R[:mid]} y \texttt{R[mid:]}.
+\end{enumerate}
+\column{.54\linewidth}\centering
+\fig{\linewidth}{iris_partitions_2d}\\
+\small Pétalos de Iris en cm. La raíz es el registro 35.
+\end{columns}
+\medskip
+\az{Empates en la mediana.} A la izquierda $d(p,x)\le\mu$ y a la derecha $d(p,x)\ge\mu$. La igualdad puede aparecer en ambos lados.
+\end{frame}
+
+\begin{frame}\fase{3}{Poda por desigualdad triangular}
+Sea $\delta=d(q,p)$. La desigualdad triangular da la cota $d(q,x)\ge|\delta-d(p,x)|$.
+\medskip
+\begin{columns}[c,onlytextwidth]
+\column{.51\linewidth}
+\parrafo{Interior \quad $d(p,x)\le\mu$}{Como $d(q,x)\ge\delta-\mu$, se poda si $\delta-\mu>r$.\\Se entra si $\delta-r\le\mu$.}
+\parrafo{Exterior \quad $d(p,x)\ge\mu$}{Como $d(q,x)\ge\mu-\delta$, se poda si $\mu-\delta>r$.\\Se entra si $\delta+r\ge\mu$.}
+\az{Se exploran ambas ramas si $|\delta-\mu|\le r$.}
+\column{.49\linewidth}\centering
+\begin{tikzpicture}[scale=.76,thick]
+\foreach \y/\x/\col/\txt in {0/2.65/cobre/PODAR interior,-3.2/1.68/mar/ENTRAR en ambas}{
+\begin{scope}[shift={(0,\y)}]
+\draw[mar] (0,0) circle(1.32) (0,0)--(0,1.32) node[midway,left] {$\mu$};
+\fill (0,0) circle(2pt) node[below] {$p$};
+\draw[dashed] (0,0)--(\x,0);
+\draw[\col] (\x,0) circle(.74) (\x,0)--(\x,.74) node[midway,right] {$r$};
+\fill (\x,0) circle(2pt) node[below] {$q$};
+\node[anchor=west,text=\col,font=\small\bfseries] at (3.48,0) {\txt};
+\end{scope}}
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+
+\begin{frame}\fase{3}{Consulta por rango y búsqueda de vecinos}
+\begin{columns}[T,onlytextwidth]
+\column{.47\linewidth}
+\parrafo{Range Query \quad Radio fijo $r$}{Se acepta cada punto con $d(q,x)\le r$. La bola de consulta mantiene su tamaño.}
+\column{.5\linewidth}
+\parrafo{$k$-NN \quad Radio dinámico $\tau$}{Un montículo máximo guarda hasta $k$ vecinos. Al llenarse, $\tau$ pasa de infinito a la mayor distancia retenida y puede disminuir.}
+\end{columns}
+\begin{columns}[c,onlytextwidth]
+\column{.58\linewidth}
+\fig{\linewidth}{iris_pruning_example}
+\column{.39\linewidth}
+\parrafo{Primero la rama cercana}{Si $\delta<\mu$, se visita el interior primero. En otro caso se empieza por el exterior. Se vuelve a evaluar la otra rama con el nuevo $\tau$.}
+\small En Iris 2D, con $r=0{,}4$ cm, se evalúan 53 puntos y se descartan 97.
+\end{columns}
+\end{frame}
+
+\begin{frame}\fase{4}{Complejidad y límites de la poda}
+Con hojas individuales, $h=\lfloor\log_2 n\rfloor$. Cada distancia cuesta $c_d=O(d)$.
+\medskip
+\begin{center}\small
+\renewcommand{\arraystretch}{1.45}
+\begin{tabular}{@{}lcccc@{}}
+\hline
+\az{Operación} & \az{Mejor} & \az{Promedio} & \az{Peor} & \az{Espacio auxiliar}\\\hline
+Construir con ordenamiento & $cnL$ & $nL(c+L)$ & $nL(c+L)$ & $n$\\
+Construir con Quickselect & $cnL$ & $cnL$ & $cnL+n^2$ & $n$\\\hline
+Rango & $cL$ & $c\bar v+S(m)$ & $cn+S(n)$ & $L+m$\\
+$k$-NN & $cL$ & $(c+K)\bar v$ & $(c+K)n$ & $L+k$\\\hline
+\end{tabular}
+\end{center}
+\small
+Cotas $O(\cdot)$ con $c=c_d$, $L=\log_2(n+1)$ y $K=\log_2(k+1)$. El mejor caso supone $k$ fijo. Se evalúan $\bar v$ puntos en promedio. Ordenar $m$ respuestas cuesta $S(m)=m\log_2(m+1)$.
+\medskip\par
+El código ordena en cada nodo. Quickselect es una alternativa teórica con distancias precalculadas.
+\medskip\par
+\az{Alta dimensión.} Si $\sigma/\mu\to0$, las distancias se concentran. Cuando $\bar v$ se acerca a $n$, la recursión y el montículo añaden trabajo a una búsqueda casi exhaustiva.
+\end{frame}
+
+\begin{frame}\fase{5}{Implementación y validación exacta}
+\begin{columns}[T,onlytextwidth]
+\column{.47\linewidth}
+\az{Núcleo en Python 3}\par\medskip
+\begin{tabular}{@{}ll}
+\texttt{dataset.py} & Lectura de Iris\\[5pt]
+\texttt{metrics.py} & L2 y contador\\[5pt]
+\texttt{vptree.py} & \texttt{VPNode} y \texttt{VPTree}\\[5pt]
+\texttt{brute\_force.py} & Referencia lineal
+\end{tabular}
+\medskip\par
+Solo usa la biblioteca estándar. Matplotlib genera las figuras desde \texttt{experiments.py}.
+\column{.48\linewidth}
+{\LARGE\az{7\,050 de 7\,050}}\par\smallskip
+consultas del VPT coincidieron con la referencia en identificadores, distancias y orden.
+\medskip\par
+\az{6 pruebas unitarias aprobadas}\par
+Axiomas, duplicados, empates, casos límite, invariantes y poda en Iris y datos sintéticos.
+\end{columns}
+\vskip6mm
+\az{Iris de Fisher, disponible sin conexión.} Son 150 registros con cuatro medidas en cm. En 2D se usan los pétalos y en 4D se añaden los sépalos. Se excluye \texttt{species} de la distancia.
+\end{frame}
+
+\begin{frame}\fase{6}{Resultados en Iris 2D y 4D}
+\small 50 consultas por fila, con el propio registro incluido. Exactitud del 100\,\% en todos los métodos.
+\begin{center}
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.12}
+\footnotesize
+\begin{tabular}{@{}l*{4}{rrr}@{}}
+\hline
+&\multicolumn{3}{c}{\az{Lineal}}&\multicolumn{3}{c}{\az{\texttt{random}}}&\multicolumn{3}{c}{\az{\texttt{max\_variance}}}&\multicolumn{3}{c}{\az{Bloque de 8}}\\
+Consulta & Eval. & \% & ms & Eval. & \% & ms & Eval. & \% & ms & Eval. & \% & ms\\\hline
+2D k=1 & 150,00 & 0,0 & 0,177 & 10,20 & 93,2 & 0,029 & 9,82 & 93,5 & 0,019 & 13,42 & 91,1 & 0,035 \\
+2D k=3 & 150,00 & 0,0 & 0,227 & 19,06 & 87,3 & 0,046 & 16,24 & 89,2 & 0,031 & 19,62 & 86,9 & 0,035 \\
+2D k=5 & 150,00 & 0,0 & 0,216 & 25,54 & 83,0 & 0,087 & 20,98 & 86,0 & 0,040 & 23,94 & 84,0 & 0,043 \\
+2D k=10 & 150,00 & 0,0 & 0,176 & 36,58 & 75,6 & 0,061 & 31,94 & 78,7 & 0,063 & 35,12 & 76,6 & 0,099 \\
+2D r=0,6 & 150,00 & 0,0 & 0,154 & 52,74 & 64,8 & 0,126 & 52,70 & 64,9 & 0,100 & 56,44 & 62,4 & 0,095 \\
+\hline
+4D k=1 & 150,00 & 0,0 & 0,194 & 8,32 & 94,5 & 0,016 & 8,30 & 94,5 & 0,022 & 11,74 & 92,2 & 0,022 \\
+4D k=3 & 150,00 & 0,0 & 0,274 & 31,70 & 78,9 & 0,080 & 27,70 & 81,5 & 0,044 & 33,46 & 77,7 & 0,053 \\
+4D k=5 & 150,00 & 0,0 & 0,192 & 37,82 & 74,8 & 0,133 & 35,70 & 76,2 & 0,086 & 38,36 & 74,4 & 0,050 \\
+4D k=10 & 150,00 & 0,0 & 0,201 & 48,16 & 67,9 & 0,134 & 47,10 & 68,6 & 0,131 & 49,76 & 66,8 & 0,126 \\
+4D r=0,6 & 150,00 & 0,0 & 0,208 & 47,60 & 68,3 & 0,163 & 47,28 & 68,5 & 0,091 & 51,06 & 66,0 & 0,082 \\
+\hline
+\end{tabular}\par
+\smallskip
+Eval. = distancias por consulta \qquad \% = ahorro frente a lineal \qquad ms = tiempo medio
+\end{center}
+\az{Máxima varianza reduce las evaluaciones en los ocho casos de $k$-NN frente a \texttt{random}.}\par
+\smallskip
+Construir cuesta 6\,327 evaluaciones frente a 803 con pivote aleatorio. La altura es $7=\lfloor\log_2 150\rfloor$ con hojas individuales y 5 con bloques.
+\end{frame}
+
+\begin{frame}\fase{6}{Escalabilidad hasta 20\,000 puntos}
+\begin{columns}[c,onlytextwidth]
+\column{.63\linewidth}
+\fig{\linewidth}{escala_k_evaluaciones}
+\column{.35\linewidth}
+\parrafo{En 2D, ahorro del 99,79\,\%}{Con máxima varianza, buscar cinco vecinos requiere 41,66 distancias en promedio.}
+\az{En 4D, ahorro del 98,76\,\%}\par
+La misma consulta requiere 248,38 distancias.
+\end{columns}
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+$n=20\,000$ & Lineal & Aleatorio & Máx. varianza & Bloque\\\hline
+Evaluaciones en 2D & 20\,000 & 43,94 & 41,66 & 47,04\\
+Tiempo en 2D (ms) & 134,73 & 0,25 & 0,27 & 0,21\\
+Tiempo en 4D (ms) & 69,27 & 0,78 & 0,97 & 0,85\\\hline
+\end{tabular}
+\end{center}
+\footnotesize Una sola corrida es sensible a la carga del sistema. Con semillas fijas, el conteo de distancias es determinista.
+\end{frame}
+
+\begin{frame}\fase{6}{La dimensionalidad reduce la poda}
+\fig{.49\linewidth}{dimension_tiempo}\hfill\fig{.49\linewidth}{concentracion}
+\small
+\par\medskip
+\az{Uniforme, $n=5\,000$, $k=5$.} De 2D a 32D, $\sigma/\mu$ baja de 0,437 a 0,096 (factor de 4,5).
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item \az{8D.} Se evita el 50--57\,\% de las evaluaciones. El VPT tarda 7,1--8,0 ms frente a 17,5 ms.
+\item \az{12D.} El ahorro cae al 5,6--8,2\,\%. Aleatorio (17,16 ms) y máxima varianza (16,89 ms) ya tardan más que la búsqueda lineal (16,60 ms).
+\item \az{24D y 32D.} Se evalúan unos 5\,000 puntos. El ahorro redondeado es 0,0\,\% y gana la búsqueda lineal.
+\end{itemize}
+\footnotesize Al construir con $n=20\,000$ (2D y 4D), máxima varianza usa $4{,}1$ veces las evaluaciones de \texttt{random}. En alta dimensión tampoco mejora la poda.
+\end{frame}
+
+\begin{frame}{Demostración en vivo y conclusiones}
+\begin{tabular}{@{}ll}
+\az{Defensa interactiva} & \texttt{python demo.py -{}-quick-bench}\\[4pt]
+\az{Ensayo automático} & \texttt{python demo.py -{}-auto -{}-quick-bench}\\[4pt]
+\az{Repositorio} & \repositorio
+\end{tabular}
+\medskip\par
+Con Intro se acepta el ID 143 de Iris, $k=5$ y $r=0{,}6$. Sigue el cambio de $\tau$ en la traza.
+\vskip3mm
+\begin{enumerate}\setlength{\itemsep}{6pt}
+\item \az{Exactitud.} El VPT coincidió con fuerza bruta en el 100\,\% de las consultas verificadas.
+\item \az{Escalabilidad.} La altura crece de forma logarítmica. En 2D, al pasar de 500 a 20\,000 puntos, las evaluaciones con máxima varianza pasan de 32,22 a 41,66.
+\item \az{Elección del pivote.} Máxima varianza reduce el trabajo en Iris. En alta dimensión conviene comparar el pivote aleatorio y la búsqueda lineal antes de asumir el costo de construcción.
+\end{enumerate}
+\vskip4mm
+\footnotesize Yianilos (1993), \emph{Data Structures and Algorithms for Nearest Neighbor Search in General Metric Spaces}.\\
+Fisher (1936), \emph{The Use of Multiple Measurements in Taxonomic Problems}. Datos de Iris.
+\end{frame}
+\end{document}

@@ -1,0 +1,1 @@
+"""Búsqueda en espacios métricos."""
